@@ -43,6 +43,7 @@ type ResolvedDatabase = {
   envKey: string
   seeded: boolean
   derivedPatterns: string[]
+  directories: string[]
 }
 
 type ResolvedEnvFile = {
@@ -90,6 +91,7 @@ type ResolvedProvisioning = {
   seedDateTimezone: string | undefined
 }
 
+const DATABASE_NAME_TOKEN = '{database}'
 const RESOURCE_NAME_PATTERN = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/
 const PORT_NAME_PATTERN = /^[a-z][a-zA-Z0-9]*$/
 
@@ -320,12 +322,37 @@ function resolveDatabase(database: DatabaseResource): ResolvedDatabase {
       `database resource name "${database.name}" must be a lowercase slug with single underscores`,
     )
   }
+  const directories = database.directories ?? []
+  for (const directory of directories) {
+    if (!directory.includes(DATABASE_NAME_TOKEN)) {
+      throw new Error(
+        `database "${database.name}" declares the directory "${directory}", which never names its database; write ${DATABASE_NAME_TOKEN} where the name goes`,
+      )
+    }
+    if (!directory.startsWith('/') && !directory.startsWith('~/')) {
+      throw new Error(
+        `database "${database.name}" declares the directory "${directory}", which is relative; start it with / or ~/`,
+      )
+    }
+  }
   return {
     name: database.name,
     envKey: database.envKey ?? defaultDatabaseEnvKey(database.name),
     seeded: database.seeded ?? false,
     derivedPatterns: database.derivedPatterns ?? [],
+    directories,
   }
+}
+
+/** The directory a declared path names for the database of the given name. */
+function databaseDirectory(
+  declaredPath: string,
+  databaseName: string,
+  homeDirectory: string,
+) {
+  return declaredPath
+    .replace(/^~\//, `${homeDirectory}/`)
+    .replaceAll(DATABASE_NAME_TOKEN, databaseName)
 }
 
 const ENV_KEY_PATTERN = /^[A-Z][A-Z0-9_]*$/
@@ -1197,6 +1224,7 @@ export {
   cacheStoreBaseUrl,
   cacheStoreIndexFromUrl,
   compileDerivedPattern,
+  databaseDirectory,
   databaseNameFromUrl,
   defaultDatabaseEnvKey,
   defaultDatabasePrefix,

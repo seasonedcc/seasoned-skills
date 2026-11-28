@@ -15,7 +15,13 @@ import {
   todaysSeedDate,
   withDatabaseName,
 } from './common.js'
-import { log, runStep } from './runtime.js'
+import {
+  copyDatabaseDirectories,
+  log,
+  moveDatabaseDirectories,
+  removeDatabaseDirectories,
+  runStep,
+} from './runtime.js'
 
 /**
  * Template-database caching: the expensive migrate-and-seed result is kept as
@@ -23,7 +29,9 @@ import { log, runStep } from './runtime.js'
  * and seed sources plus the date the seed ran — is stored on the database
  * itself (`comment on database`). A lane copies the template in about a
  * second; a changed source or a stale seed date rebuilds it transparently,
- * and the fresh-seed flag forces the demo data to re-anchor to today.
+ * and the fresh-seed flag forces the demo data to re-anchor to today. The
+ * directories a database declares follow it through every step: built,
+ * renamed, copied, and dropped alongside it.
  */
 
 const COPY_ATTEMPTS = 3
@@ -140,11 +148,13 @@ async function buildTemplate(context: TemplateContext, fingerprint: TemplateFing
   const templateName = templateDatabaseName(resolved.databasePrefix, database.name)
   log(`building the ${templateName} template`)
   await dropDatabase(client, buildingName)
+  removeDatabaseDirectories(database, buildingName)
   await client.query(`create database "${buildingName}"`)
   migrateAndSeed(context, withDatabaseName(adminUrl, buildingName))
   await dropDatabase(client, templateName)
   await terminateConnections(client, buildingName)
   await client.query(`alter database "${buildingName}" rename to "${templateName}"`)
+  moveDatabaseDirectories(database, buildingName, templateName)
   await writeTemplateFingerprint(client, templateName, fingerprint)
   log(`${templateName} is ready`)
 }
@@ -222,6 +232,7 @@ async function provisionDatabaseFromTemplate(
   }
 
   await copyTemplate(client, templateName, databaseName)
+  copyDatabaseDirectories(database, templateName, databaseName)
   if (action === 'copy') return
 
   try {
@@ -237,6 +248,7 @@ async function provisionDatabaseFromTemplate(
       `could not migrate the copy of ${templateName} forward (${(error as Error).message}); building ${databaseName} from scratch instead`,
     )
     await dropDatabase(client, databaseName)
+    removeDatabaseDirectories(database, databaseName)
     await client.query(`create database "${databaseName}"`)
     migrateAndSeed(context, withDatabaseName(adminUrl, databaseName))
   }

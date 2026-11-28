@@ -76,7 +76,15 @@ export const CONFIGURATION_KEYS: KeyManifest<SeasonedSkillsConfig> = {
         provisionSteps: null,
         seedCommand: null,
         migrateCommand: null,
-        databases: [{ name: null, derivedPatterns: null, envKey: null, seeded: null }],
+        databases: [
+          {
+            name: null,
+            derivedPatterns: null,
+            envKey: null,
+            seeded: null,
+            directories: null,
+          },
+        ],
         envFile: null,
         envFiles: [
           { path: null, databases: null, ports: null, cacheStore: null, extra: null },

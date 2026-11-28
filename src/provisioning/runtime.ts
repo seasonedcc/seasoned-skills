@@ -1,22 +1,34 @@
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { createConnection, createServer } from 'node:net'
-import { userInfo } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import pg from 'pg'
 import {
+  databaseDirectory,
   type ProcessWorkingDirectory,
+  type ResolvedDatabase,
   withDatabaseName,
   workingDirectoriesFromLsofOutput,
 } from './common.js'
 
 /**
  * Side-effecting helpers the provisioning flows share: git, shell steps,
- * Postgres admin connections, port probes, process listings, and the
- * cache-store flush. Nothing here kills a process — the only kills in this
- * package live in teardown, the lane-process sweep, and the browser sweep,
- * and each acts on exact process ids after listing, only where the process
- * ownership rule allows.
+ * Postgres admin connections, the directories that travel with a database,
+ * port probes, process listings, and the cache-store flush. Nothing here
+ * kills a process — the only kills in this package live in teardown, the
+ * lane-process sweep, and the browser sweep, and each acts on exact process
+ * ids after listing, only where the process ownership rule allows.
  */
 
 function log(message: string) {
@@ -87,6 +99,58 @@ async function withAdminClient<T>(
     return await callback(client)
   } finally {
     await client.end()
+  }
+}
+
+/**
+ * A database's declared directories kept in step with the database itself:
+ * removed when it is dropped, moved when it is renamed, copied when it is
+ * copied. Whatever already sits at a destination belongs to no database
+ * anymore, so it is cleared before anything lands there.
+ */
+function removeDatabaseDirectories(database: ResolvedDatabase, databaseName: string) {
+  const removed: string[] = []
+  for (const declaredPath of database.directories) {
+    const directory = databaseDirectory(declaredPath, databaseName, homedir())
+    if (!existsSync(directory)) continue
+    rmSync(directory, { recursive: true, force: true })
+    log(`removed directory ${directory}`)
+    removed.push(directory)
+  }
+  return removed
+}
+
+function directoryPairs(database: ResolvedDatabase, fromName: string, toName: string) {
+  return database.directories
+    .map((declaredPath) => ({
+      source: databaseDirectory(declaredPath, fromName, homedir()),
+      target: databaseDirectory(declaredPath, toName, homedir()),
+    }))
+    .filter(({ source }) => existsSync(source))
+}
+
+function moveDatabaseDirectories(
+  database: ResolvedDatabase,
+  fromName: string,
+  toName: string,
+) {
+  removeDatabaseDirectories(database, toName)
+  for (const { source, target } of directoryPairs(database, fromName, toName)) {
+    mkdirSync(dirname(target), { recursive: true })
+    renameSync(source, target)
+    log(`moved directory ${source} to ${target}`)
+  }
+}
+
+function copyDatabaseDirectories(
+  database: ResolvedDatabase,
+  fromName: string,
+  toName: string,
+) {
+  removeDatabaseDirectories(database, toName)
+  for (const { source, target } of directoryPairs(database, fromName, toName)) {
+    cpSync(source, target, { recursive: true })
+    log(`copied directory ${source} to ${target}`)
   }
 }
 
@@ -347,18 +411,21 @@ function processWorkingDirectories() {
 }
 
 export {
+  copyDatabaseDirectories,
   flushCacheStore,
   git,
   gitSucceeds,
   isPortFree,
   isPortListening,
   log,
+  moveDatabaseDirectories,
   portListenerProcessIds,
   portListenerProcessIdsFromProc,
   processWorkingDirectories,
   processWorkingDirectoriesFromLsof,
   processWorkingDirectoriesFromProc,
   processWorkingDirectory,
+  removeDatabaseDirectories,
   resolveMainRepository,
   runStep,
   waitForDatabaseServer,
