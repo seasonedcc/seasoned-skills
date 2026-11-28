@@ -159,6 +159,15 @@ async function buildTemplate(context: TemplateContext, fingerprint: TemplateFing
   log(`${templateName} is ready`)
 }
 
+/**
+ * One lock guards every template of the project: a build holds it alone,
+ * while lanes copying a template share it, so a copy never overlaps the
+ * build that would drop or replace what it is reading.
+ */
+function templateLockKey(resolved: ResolvedProvisioning) {
+  return `${resolved.databasePrefix} worktree template databases`
+}
+
 async function ensureTemplate(
   context: TemplateContext,
   fingerprint: TemplateFingerprint,
@@ -166,7 +175,7 @@ async function ensureTemplate(
 ) {
   const { client, resolved, database } = context
   const templateName = templateDatabaseName(resolved.databasePrefix, database.name)
-  const lockKey = `${resolved.databasePrefix} worktree template databases`
+  const lockKey = templateLockKey(resolved)
   await client.query('select pg_advisory_lock(hashtext($1))', [lockKey])
   try {
     const stored = await readTemplateFingerprint(client, templateName)
@@ -231,8 +240,14 @@ async function provisionDatabaseFromTemplate(
     }
   }
 
-  await copyTemplate(client, templateName, databaseName)
-  copyDatabaseDirectories(database, templateName, databaseName)
+  const lockKey = templateLockKey(resolved)
+  await client.query('select pg_advisory_lock_shared(hashtext($1))', [lockKey])
+  try {
+    await copyTemplate(client, templateName, databaseName)
+    copyDatabaseDirectories(database, templateName, databaseName)
+  } finally {
+    await client.query('select pg_advisory_unlock_shared(hashtext($1))', [lockKey])
+  }
   if (action === 'copy') return
 
   try {

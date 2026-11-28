@@ -900,10 +900,11 @@ describe('lane database provisioning', () => {
  * statements provisioning and teardown send: each database is a name holding
  * the comment its template fingerprint is stored in.
  */
-function fakePostgresServer() {
+function fakePostgresServer(observe: (sql: string, values: string[]) => void = () => {}) {
   const databases = new Map<string, string | null>()
   const client = {
     query: vi.fn(async (sql: string, values: string[] = []) => {
+      observe(sql, values)
       const named = (pattern: RegExp) => sql.match(pattern)?.slice(1) ?? []
       if (sql.startsWith('select 1 from pg_database')) {
         return { rows: [], rowCount: databases.has(values[0] ?? '') ? 1 : 0 }
@@ -944,6 +945,7 @@ describe('directories that travel with their database', () => {
   let root: string
   let repo: string
   let databases: Map<string, string | null>
+  let statements: string[]
 
   const config = {
     repositories: [
@@ -994,7 +996,15 @@ describe('directories that travel with their database', () => {
       'DEVELOPMENT_DATABASE_URL=postgres://user@localhost:5432/project_development\n',
     )
     vi.stubEnv('HOME', root)
-    databases = fakePostgresServer()
+    statements = []
+    databases = fakePostgresServer((sql, values) => {
+      statements.push(sql.includes('pg_advisory') ? `${sql} on ${values[0]}` : sql)
+      if (sql.includes('pg_advisory_unlock_shared')) {
+        statements.push(
+          `lane folder present: ${existsSync(uploads('project_wt_lane_one_development'))}`,
+        )
+      }
+    })
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -1026,6 +1036,22 @@ describe('directories that travel with their database', () => {
     expect(
       readFileSync(join(uploads('project_wt_lane_two_development'), 'photo.jpg'), 'utf8'),
     ).toBe('a seeded photo')
+  })
+
+  it("copies a lane's database and folder under a shared hold on the template, which no build can take", async () => {
+    await provisionLane(repo, config, 'lane-one')
+
+    const templateLock = 'hashtext($1)) on project_wt_ worktree template databases'
+    const copying = statements.slice(
+      statements.findIndex((sql) => sql.includes('pg_advisory_lock_shared')),
+    )
+    expect(copying.slice(0, 4)).toEqual([
+      `select pg_advisory_lock_shared(${templateLock}`,
+      'create database "project_wt_lane_one_development" template "project_wt_template__development"',
+      `select pg_advisory_unlock_shared(${templateLock}`,
+      'lane folder present: true',
+    ])
+    expect(statements).toContain(`select pg_advisory_lock(${templateLock}`)
   })
 
   it("replaces the template's directory when the seed rebuilds it, leaving earlier lanes' copies alone", async () => {
