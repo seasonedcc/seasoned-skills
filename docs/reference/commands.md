@@ -141,7 +141,8 @@ so it must be a single directory name: no slashes, and not `.` or `..`.
 ## seasoned-skills teardown
 
 Remove a lane across every declared repository: its processes, its cache-store
-index, its whole database family including derived names, and its worktrees.
+index, its whole database family including derived names, the folders those
+databases declare in `directories`, and its worktrees.
 Processes are killed by exact process id, and only the ones that listen on one
 of the lane's managed ports, run from inside the lane's own worktrees, and were
 started by your Claude Code session or by one that has ended. Teardown names
