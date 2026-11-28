@@ -4,8 +4,9 @@
 
 A database in the provisioning table can now declare `directories`: folders on
 your machine that hold its files outside Postgres, such as development uploads
-kept in a folder named after the database. Each path starts with `/` or `~/`
-and writes `{database}` where the database's name goes, for example
+kept in a folder named after the database. Each path starts with `/` or `~/`,
+has no `.` or `..` in it, and writes `{database}` where the database's name
+goes, for example
 `directories: ['~/.example/uploads/{database}']`.
 
 Those folders now move with their database. Under `templateCaching`, the folder

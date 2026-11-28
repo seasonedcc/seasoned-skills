@@ -334,6 +334,11 @@ function resolveDatabase(database: DatabaseResource): ResolvedDatabase {
         `database "${database.name}" declares the directory "${directory}", which is relative; start it with / or ~/`,
       )
     }
+    if (directory.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new Error(
+        `database "${database.name}" declares the directory "${directory}", which steps through . or ..; name the folder directly`,
+      )
+    }
   }
   return {
     name: database.name,

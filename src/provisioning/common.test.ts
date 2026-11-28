@@ -1245,7 +1245,7 @@ describe('resolveProvisioning repository entries', () => {
     ])
   })
 
-  it('rejects a database directory that does not name its database or is relative', () => {
+  it('rejects a database directory that does not name its database, is relative, or steps through . or ..', () => {
     expect(() =>
       resolveRepositoryEntry({
         path: '.',
@@ -1264,6 +1264,20 @@ describe('resolveProvisioning repository entries', () => {
     ).toThrow(
       'database "development" declares the directory "uploads/{database}", which is relative; start it with / or ~/',
     )
+    for (const directory of [
+      '~/.app/{database}/../shared',
+      '/srv/./uploads/{database}',
+    ]) {
+      expect(() =>
+        resolveRepositoryEntry({
+          path: '.',
+          migrateCommand: 'make migrate',
+          databases: [{ name: 'development', directories: [directory] }],
+        }),
+      ).toThrow(
+        `database "development" declares the directory "${directory}", which steps through . or ..; name the folder directly`,
+      )
+    }
   })
 
   it('rejects a duplicate or malformed database resource', () => {

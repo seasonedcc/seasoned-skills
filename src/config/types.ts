@@ -246,8 +246,9 @@ export interface DatabaseResource {
   /**
    * Directories on the machine that hold this database's files outside
    * Postgres, such as development uploads kept in a folder named after the
-   * database. Each path is absolute or starts with `~/`, and names the
-   * database with `{database}` (e.g. '~/.app/development-uploads/{database}').
+   * database. Each path is absolute or starts with `~/`, steps through no `.`
+   * or `..`, and names the database with `{database}`
+   * (e.g. '~/.app/development-uploads/{database}').
    * They travel with the database: a template build hands the seed's
    * directories to the template, a lane copied from the template gets a copy
    * of the template's, a rebuilt template replaces its own, and teardown
