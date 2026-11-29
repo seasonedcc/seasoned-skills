@@ -18,3 +18,8 @@ those of its derived databases, and leaves the template's and every other
 lane's alone. Before this, a lane copied from the template looked in a folder
 nobody had filled, so every seeded file was missing, and teardown left the
 lane's folder behind.
+
+Declaring `directories` on a seeded database, or changing them, rebuilds its
+template once, on the next provision, so the template's folder holds what the
+seed wrote. A lane you provisioned before adding the key keeps missing its
+files until you tear it down and provision it again.
