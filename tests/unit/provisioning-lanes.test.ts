@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -13,6 +14,7 @@ import { join } from 'node:path'
 import type pg from 'pg'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  fingerprintSources,
   type ResolvedRepository,
   resolveProvisioning,
 } from '../../src/provisioning/common.js'
@@ -25,6 +27,7 @@ import * as runtime from '../../src/provisioning/runtime.js'
 import { provisionLaneDatabases } from '../../src/provisioning/setup.js'
 import {
   readTemplateFingerprint,
+  templateFingerprint,
   writeTemplateFingerprint,
 } from '../../src/provisioning/template.js'
 import {
@@ -150,6 +153,7 @@ describe('lane setup and teardown without databases', () => {
       lane: 'clean-lane',
       removedWorktrees: [join(root, 'project-worktrees/clean-lane')],
       droppedDatabases: [],
+      removedDirectories: [],
       killedProcessIds: [],
     })
   })
@@ -893,7 +897,281 @@ describe('lane database provisioning', () => {
   })
 })
 
+/**
+ * A stand-in for the Postgres server behind every lane, answering the
+ * statements provisioning and teardown send: each database is a name holding
+ * the comment its template fingerprint is stored in.
+ */
+function fakePostgresServer(observe: (sql: string, values: string[]) => void = () => {}) {
+  const databases = new Map<string, string | null>()
+  const client = {
+    query: vi.fn(async (sql: string, values: string[] = []) => {
+      observe(sql, values)
+      const named = (pattern: RegExp) => sql.match(pattern)?.slice(1) ?? []
+      if (sql.startsWith('select 1 from pg_database')) {
+        return { rows: [], rowCount: databases.has(values[0] ?? '') ? 1 : 0 }
+      }
+      if (sql.startsWith('select shobj_description')) {
+        const name = values[0] ?? ''
+        return {
+          rows: databases.has(name) ? [{ fingerprint: databases.get(name) }] : [],
+        }
+      }
+      if (sql.startsWith('select datname from pg_database')) {
+        return { rows: [...databases.keys()].map((datname) => ({ datname })) }
+      }
+      const [created] = named(/^create database "([^"]+)"/)
+      if (created) databases.set(created, null)
+      const [dropped] = named(/^drop database if exists "([^"]+)"/)
+      if (dropped) databases.delete(dropped)
+      const [renamed, newName] = named(/^alter database "([^"]+)" rename to "([^"]+)"/)
+      if (renamed && newName) {
+        databases.set(newName, databases.get(renamed) ?? null)
+        databases.delete(renamed)
+      }
+      const [commented, comment] = named(/^comment on database "([^"]+)" is '(.*)'$/s)
+      if (commented && comment !== undefined) {
+        databases.set(commented, comment.replaceAll("''", "'"))
+      }
+      return { rows: [], rowCount: 0 }
+    }),
+  } as unknown as pg.Client
+  vi.spyOn(runtime, 'waitForDatabaseServer').mockResolvedValue()
+  vi.spyOn(runtime, 'withAdminClient').mockImplementation((_url, callback) =>
+    callback(client),
+  )
+  return databases
+}
+
+describe('directories that travel with their database', () => {
+  let root: string
+  let repo: string
+  let databases: Map<string, string | null>
+  let statements: string[]
+
+  const config = {
+    repositories: [
+      {
+        path: '.',
+        migrateCommand:
+          'if [ -f "$HOME/refuse-next-migrate" ]; then rm "$HOME/refuse-next-migrate"; exit 1; fi',
+        seedCommand:
+          'directory="$HOME/uploads/$(basename "$DEVELOPMENT_DATABASE_URL")" && mkdir -p "$directory" && cp seed/* "$directory/"',
+        databases: [
+          {
+            name: 'development',
+            seeded: true,
+            derivedPatterns: ['{base}_w*'],
+            directories: ['~/uploads/{database}'],
+          },
+        ],
+        templateCaching: true,
+        migrationSources: ['migrations'],
+        seedSources: ['seed'],
+      },
+    ],
+  }
+
+  const uploads = (databaseName: string) => join(root, 'uploads', databaseName)
+  const filesIn = (databaseName: string) => readdirSync(uploads(databaseName)).sort()
+
+  function commitFile(path: string, contents: string) {
+    mkdirSync(join(repo, path, '..'), { recursive: true })
+    writeFileSync(join(repo, path), contents)
+    execFileSync('git', ['add', '--all'], { cwd: repo })
+    execFileSync('git', ['commit', '--quiet', '-m', `write ${path}`], { cwd: repo })
+  }
+
+  function removeCommittedFile(path: string) {
+    execFileSync('git', ['rm', '--quiet', path], { cwd: repo })
+    execFileSync('git', ['commit', '--quiet', '-m', `remove ${path}`], { cwd: repo })
+  }
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'seasoned-skills-directories-')))
+    repo = join(root, 'project')
+    initRepo(repo)
+    commitFile('migrations/001.sql', 'create table photos ();')
+    commitFile('seed/photo.jpg', 'a seeded photo')
+    writeFileSync(
+      join(repo, '.env'),
+      'DEVELOPMENT_DATABASE_URL=postgres://user@localhost:5432/project_development\n',
+    )
+    vi.stubEnv('HOME', root)
+    statements = []
+    databases = fakePostgresServer((sql, values) => {
+      statements.push(sql.includes('pg_advisory') ? `${sql} on ${values[0]}` : sql)
+      if (sql.includes('pg_advisory_unlock_shared')) {
+        statements.push(
+          `lane folder present: ${existsSync(uploads('project_wt_lane_one_development'))}`,
+        )
+      }
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it("hands the seed's directory to the template and a copy of it to every lane", async () => {
+    mkdirSync(uploads('project_wt_template_building__development'), { recursive: true })
+    writeFileSync(
+      join(uploads('project_wt_template_building__development'), 'interrupted.jpg'),
+      'left by a build that died',
+    )
+    mkdirSync(uploads('project_wt_lane_two_development'), { recursive: true })
+    writeFileSync(
+      join(uploads('project_wt_lane_two_development'), 'orphaned.jpg'),
+      'left by an earlier lane of the same name',
+    )
+
+    await provisionLane(repo, config, 'lane-one')
+    await provisionLane(repo, config, 'lane-two')
+
+    expect(existsSync(uploads('project_wt_template_building__development'))).toBe(false)
+    expect(filesIn('project_wt_template__development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_lane_one_development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_lane_two_development')).toEqual(['photo.jpg'])
+    expect(
+      readFileSync(join(uploads('project_wt_lane_two_development'), 'photo.jpg'), 'utf8'),
+    ).toBe('a seeded photo')
+  })
+
+  it("copies a lane's database and folder under a shared hold on the template, which no build can take", async () => {
+    await provisionLane(repo, config, 'lane-one')
+
+    const templateLock = 'hashtext($1)) on project_wt_ worktree template databases'
+    const copying = statements.slice(
+      statements.findIndex((sql) => sql.includes('pg_advisory_lock_shared')),
+    )
+    expect(copying.slice(0, 4)).toEqual([
+      `select pg_advisory_lock_shared(${templateLock}`,
+      'create database "project_wt_lane_one_development" template "project_wt_template__development"',
+      `select pg_advisory_unlock_shared(${templateLock}`,
+      'lane folder present: true',
+    ])
+    expect(statements).toContain(`select pg_advisory_lock(${templateLock}`)
+  })
+
+  it("replaces the template's directory when the seed rebuilds it, leaving earlier lanes' copies alone", async () => {
+    await provisionLane(repo, config, 'lane-one')
+    removeCommittedFile('seed/photo.jpg')
+    commitFile('seed/portrait.jpg', 'a new seeded portrait')
+
+    await provisionLane(repo, config, 'lane-two')
+
+    expect(filesIn('project_wt_template__development')).toEqual(['portrait.jpg'])
+    expect(filesIn('project_wt_lane_one_development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_lane_two_development')).toEqual(['portrait.jpg'])
+  })
+
+  it('rebuilds a template built before its database declared directories, so the next lane gets the seeded files', async () => {
+    const configWithoutDirectories = {
+      repositories: config.repositories.map(({ databases, ...repository }) => ({
+        ...repository,
+        databases: databases.map(
+          ({ directories: _directories, ...database }) => database,
+        ),
+      })),
+    }
+    await provisionLane(repo, configWithoutDirectories, 'lane-one')
+
+    await provisionLane(repo, config, 'lane-two')
+
+    expect(existsSync(uploads('project_wt_template_building__development'))).toBe(false)
+    expect(filesIn('project_wt_template__development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_lane_two_development')).toEqual(['photo.jpg'])
+  })
+
+  it('gives a lane that cannot migrate its copy only what its own seed writes', async () => {
+    await provisionLane(repo, config, 'lane-one')
+    commitFile('migrations/002.sql', 'alter table photos add column caption text;')
+    writeFileSync(
+      join(uploads('project_wt_template__development'), 'only-in-template.jpg'),
+      'a file the seed never writes',
+    )
+    writeFileSync(join(root, 'refuse-next-migrate'), '')
+
+    await provisionLane(repo, config, 'lane-two')
+
+    expect(existsSync(join(root, 'refuse-next-migrate'))).toBe(false)
+    expect(filesIn('project_wt_lane_two_development')).toEqual(['photo.jpg'])
+  })
+
+  it("removes the lane's directories and its derived databases', never the template's or a sibling lane's", async () => {
+    await provisionLane(repo, config, 'task-a')
+    for (const name of [
+      'project_wt_task_a_development_w1',
+      'project_wt_task_a_b_development',
+    ]) {
+      databases.set(name, null)
+      mkdirSync(uploads(name), { recursive: true })
+      writeFileSync(join(uploads(name), 'photo.jpg'), 'a copied photo')
+    }
+
+    const result = await teardownLane(repo, config, 'task-a', { force: true })
+
+    expect(result.droppedDatabases.sort()).toEqual([
+      'project_wt_task_a_development',
+      'project_wt_task_a_development_w1',
+    ])
+    expect(result.removedDirectories).toEqual([
+      uploads('project_wt_task_a_development'),
+      uploads('project_wt_task_a_development_w1'),
+    ])
+    expect(existsSync(uploads('project_wt_task_a_development'))).toBe(false)
+    expect(existsSync(uploads('project_wt_task_a_development_w1'))).toBe(false)
+    expect(filesIn('project_wt_template__development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_task_a_b_development')).toEqual(['photo.jpg'])
+  })
+})
+
 describe('template fingerprints on the database comment', () => {
+  it("adds a seeded database's declared directories to its seed hash, and nothing when it declares none", () => {
+    const worktree = realpathSync(
+      mkdtempSync(join(tmpdir(), 'seasoned-skills-fingerprint-')),
+    )
+    mkdirSync(join(worktree, 'seed'))
+    writeFileSync(join(worktree, 'seed', 'photo.jpg'), 'a seeded photo')
+    const seedHashDeclaring = (directories: string[]) => {
+      const resolved = resolveProvisioning(
+        {
+          repositories: [
+            {
+              path: '.',
+              migrateCommand: 'true',
+              seedCommand: 'true',
+              databases: [{ name: 'development', seeded: true, directories }],
+              templateCaching: true,
+              migrationSources: ['migrations'],
+              seedSources: ['seed'],
+            },
+          ],
+        },
+        { databasePrefix: 'project_wt_' },
+      )
+      const repository = resolved.repositories[0] as ResolvedRepository
+      const [database] = repository.databases
+      if (!database) throw new Error('the development database did not resolve')
+      return templateFingerprint(worktree, resolved, repository, database).seedHash
+    }
+
+    try {
+      expect(seedHashDeclaring([])).toBe(
+        fingerprintSources([['seed/photo.jpg', 'a seeded photo']]),
+      )
+      expect(seedHashDeclaring(['~/uploads/{database}'])).not.toBe(seedHashDeclaring([]))
+      expect(seedHashDeclaring(['~/files/{database}'])).not.toBe(
+        seedHashDeclaring(['~/uploads/{database}']),
+      )
+    } finally {
+      rmSync(worktree, { recursive: true, force: true })
+    }
+  })
+
   it('round-trips through comment-on-database, escaping quotes', async () => {
     let comment: string | null = null
     const client = {

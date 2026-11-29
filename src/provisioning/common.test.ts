@@ -8,6 +8,7 @@ import {
   cacheStoreBaseUrl,
   cacheStoreIndexFromUrl,
   compileDerivedPattern,
+  databaseDirectory,
   databaseNameFromUrl,
   defaultDatabaseEnvKey,
   defaultDatabasePrefix,
@@ -170,6 +171,25 @@ describe('template database names', () => {
         expect(laneName).not.toBe(buildingTemplateDatabaseName('app_wt_', resource))
       }
     }
+  })
+})
+
+describe('databaseDirectory', () => {
+  it('names a declared directory after the given database, from the home directory', () => {
+    expect(
+      databaseDirectory(
+        '~/.app/uploads/{database}',
+        'app_wt_task_a_development',
+        '/home/dev',
+      ),
+    ).toBe('/home/dev/.app/uploads/app_wt_task_a_development')
+    expect(
+      databaseDirectory(
+        '/var/cache/{database}/~/{database}',
+        'app_wt_task_a_development',
+        '/home/dev',
+      ),
+    ).toBe('/var/cache/app_wt_task_a_development/~/app_wt_task_a_development')
   })
 })
 
@@ -1220,8 +1240,44 @@ describe('resolveProvisioning repository entries', () => {
         envKey: 'DEVELOPMENT_DATABASE_URL',
         seeded: false,
         derivedPatterns: [],
+        directories: [],
       },
     ])
+  })
+
+  it('rejects a database directory that does not name its database, is relative, or steps through . or ..', () => {
+    expect(() =>
+      resolveRepositoryEntry({
+        path: '.',
+        migrateCommand: 'make migrate',
+        databases: [{ name: 'development', directories: ['~/.app/uploads'] }],
+      }),
+    ).toThrow(
+      'database "development" declares the directory "~/.app/uploads", which never names its database; write {database} where the name goes',
+    )
+    expect(() =>
+      resolveRepositoryEntry({
+        path: '.',
+        migrateCommand: 'make migrate',
+        databases: [{ name: 'development', directories: ['uploads/{database}'] }],
+      }),
+    ).toThrow(
+      'database "development" declares the directory "uploads/{database}", which is relative; start it with / or ~/',
+    )
+    for (const directory of [
+      '~/.app/{database}/../shared',
+      '/srv/./uploads/{database}',
+    ]) {
+      expect(() =>
+        resolveRepositoryEntry({
+          path: '.',
+          migrateCommand: 'make migrate',
+          databases: [{ name: 'development', directories: [directory] }],
+        }),
+      ).toThrow(
+        `database "development" declares the directory "${directory}", which steps through . or ..; name the folder directly`,
+      )
+    }
   })
 
   it('rejects a duplicate or malformed database resource', () => {

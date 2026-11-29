@@ -15,7 +15,13 @@ import {
   todaysSeedDate,
   withDatabaseName,
 } from './common.js'
-import { log, runStep } from './runtime.js'
+import {
+  copyDatabaseDirectories,
+  log,
+  moveDatabaseDirectories,
+  removeDatabaseDirectories,
+  runStep,
+} from './runtime.js'
 
 /**
  * Template-database caching: the expensive migrate-and-seed result is kept as
@@ -23,7 +29,9 @@ import { log, runStep } from './runtime.js'
  * and seed sources plus the date the seed ran — is stored on the database
  * itself (`comment on database`). A lane copies the template in about a
  * second; a changed source or a stale seed date rebuilds it transparently,
- * and the fresh-seed flag forces the demo data to re-anchor to today.
+ * and the fresh-seed flag forces the demo data to re-anchor to today. The
+ * directories a database declares follow it through every step: built,
+ * renamed, copied, and dropped alongside it.
  */
 
 const COPY_ATTEMPTS = 3
@@ -52,6 +60,22 @@ function collectSources(worktreePath: string, relativePaths: string[]) {
 }
 
 /**
+ * What a seeded database's seed hash covers: the seed sources, plus the
+ * directories the database declares, since only a template built while they
+ * were declared holds the files its seed wrote there. The directories' entry
+ * starts with a NUL, which no source file's path can.
+ */
+function seedHashSources(
+  worktreePath: string,
+  repository: ResolvedRepository,
+  database: ResolvedDatabase,
+): [string, string][] {
+  const sources = collectSources(worktreePath, repository.seedSources)
+  if (database.directories.length === 0) return sources
+  return [...sources, ['\0directories', JSON.stringify(database.directories)]]
+}
+
+/**
  * The current fingerprint for one database resource: migrations always, seed
  * hash and date only for a seeded resource — the fingerprint of a
  * migrate-only template never goes stale on the calendar. Sources are read
@@ -69,7 +93,7 @@ function templateFingerprint(
   if (!database.seeded) return { migrationsHash }
   return {
     migrationsHash,
-    seedHash: fingerprintSources(collectSources(worktreePath, repository.seedSources)),
+    seedHash: fingerprintSources(seedHashSources(worktreePath, repository, database)),
     seedDate: todaysSeedDate(new Date(), resolved.seedDateTimezone),
   }
 }
@@ -140,13 +164,24 @@ async function buildTemplate(context: TemplateContext, fingerprint: TemplateFing
   const templateName = templateDatabaseName(resolved.databasePrefix, database.name)
   log(`building the ${templateName} template`)
   await dropDatabase(client, buildingName)
+  removeDatabaseDirectories(database, buildingName)
   await client.query(`create database "${buildingName}"`)
   migrateAndSeed(context, withDatabaseName(adminUrl, buildingName))
   await dropDatabase(client, templateName)
   await terminateConnections(client, buildingName)
   await client.query(`alter database "${buildingName}" rename to "${templateName}"`)
+  moveDatabaseDirectories(database, buildingName, templateName)
   await writeTemplateFingerprint(client, templateName, fingerprint)
   log(`${templateName} is ready`)
+}
+
+/**
+ * One lock guards every template of the project: a build holds it alone,
+ * while lanes copying a template share it, so a copy never overlaps the
+ * build that would drop or replace what it is reading.
+ */
+function templateLockKey(resolved: ResolvedProvisioning) {
+  return `${resolved.databasePrefix} worktree template databases`
 }
 
 async function ensureTemplate(
@@ -156,7 +191,7 @@ async function ensureTemplate(
 ) {
   const { client, resolved, database } = context
   const templateName = templateDatabaseName(resolved.databasePrefix, database.name)
-  const lockKey = `${resolved.databasePrefix} worktree template databases`
+  const lockKey = templateLockKey(resolved)
   await client.query('select pg_advisory_lock(hashtext($1))', [lockKey])
   try {
     const stored = await readTemplateFingerprint(client, templateName)
@@ -221,7 +256,14 @@ async function provisionDatabaseFromTemplate(
     }
   }
 
-  await copyTemplate(client, templateName, databaseName)
+  const lockKey = templateLockKey(resolved)
+  await client.query('select pg_advisory_lock_shared(hashtext($1))', [lockKey])
+  try {
+    await copyTemplate(client, templateName, databaseName)
+    copyDatabaseDirectories(database, templateName, databaseName)
+  } finally {
+    await client.query('select pg_advisory_unlock_shared(hashtext($1))', [lockKey])
+  }
   if (action === 'copy') return
 
   try {
@@ -237,6 +279,7 @@ async function provisionDatabaseFromTemplate(
       `could not migrate the copy of ${templateName} forward (${(error as Error).message}); building ${databaseName} from scratch instead`,
     )
     await dropDatabase(client, databaseName)
+    removeDatabaseDirectories(database, databaseName)
     await client.query(`create database "${databaseName}"`)
     migrateAndSeed(context, withDatabaseName(adminUrl, databaseName))
   }

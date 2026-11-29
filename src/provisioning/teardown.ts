@@ -33,6 +33,7 @@ import {
   log,
   portListenerProcessIds,
   processWorkingDirectory,
+  removeDatabaseDirectories,
   resolveMainRepository,
   withAdminClient,
 } from './runtime.js'
@@ -44,13 +45,14 @@ import { type LaneWorktree, laneWorktrees, worktreesRoot } from './setup.js'
  * managed ports, run from inside the lane's worktrees, and belong to this
  * session or an ended one — by exact process id, after listing — flushes the
  * lane's cache-store index, drops the lane's whole derived-database family via the
- * declared derived-name patterns, and removes the worktrees. Teardown takes no
- * selection: it sweeps the lane across every declared repository, whichever
- * subset of them the lane was provisioned for. A repository the lane never
- * reached is passed over whole — it holds none of the lane's resources, and
- * reading its main checkout for an admin URL would make an unrelated
- * repository's database server a prerequisite for tearing this lane down. It
- * never touches the branch — it may back a pull request.
+ * declared derived-name patterns, removes the directories those databases
+ * declare, and removes the worktrees. Teardown takes no selection: it sweeps
+ * the lane across every declared repository, whichever subset of them the
+ * lane was provisioned for. A repository the lane never reached is passed
+ * over whole — it holds none of the lane's resources, and reading its main
+ * checkout for an admin URL would make an unrelated repository's database
+ * server a prerequisite for tearing this lane down. It never touches the
+ * branch — it may back a pull request.
  */
 
 type TeardownOptions = {
@@ -65,6 +67,7 @@ type TeardownResult = {
   lane: string
   removedWorktrees: string[]
   droppedDatabases: string[]
+  removedDirectories: string[]
   killedProcessIds: number[]
 }
 
@@ -280,6 +283,33 @@ async function dropRepositoryDatabases({
   return dropped
 }
 
+/**
+ * Remove the directories one repository's databases declare, for the lane's
+ * own database and every derived database dropped alongside it.
+ */
+function removeRepositoryDatabaseDirectories({
+  repository,
+  slug,
+  databasePrefix,
+  droppedDatabases,
+}: {
+  repository: ResolvedRepository
+  slug: string
+  databasePrefix: string
+  droppedDatabases: string[]
+}) {
+  return repository.databases.flatMap((database) => {
+    const baseName = laneDatabaseName(databasePrefix, slug, database.name)
+    const names = new Set([
+      baseName,
+      ...laneDatabaseFamily(droppedDatabases, [
+        { baseName, derivedPatterns: database.derivedPatterns },
+      ]),
+    ])
+    return [...names].flatMap((name) => removeDatabaseDirectories(database, name))
+  })
+}
+
 function removeWorktree(worktree: LaneWorktree) {
   if (isRegisteredWorktree(worktree.repositoryPath, worktree.worktreePath)) {
     git(['worktree', 'remove', '--force', worktree.worktreePath], {
@@ -341,6 +371,7 @@ async function teardownLane(
   // key name in two files claims both values.
   const killedProcessIds: number[] = []
   const droppedDatabases: string[] = []
+  const removedDirectories: string[] = []
   for (const worktree of worktrees) {
     const { repository } = worktree
     if (
@@ -373,14 +404,21 @@ async function teardownLane(
     }
 
     if (repository.databases.length > 0) {
-      droppedDatabases.push(
-        ...(await dropRepositoryDatabases({
+      const dropped = await dropRepositoryDatabases({
+        repository,
+        laneFiles,
+        mainFiles: readLaneEnvFiles(worktree.repositoryPath, repository.envFiles),
+        slug,
+        databasePrefix: resolved.databasePrefix,
+      })
+      droppedDatabases.push(...dropped)
+      removedDirectories.push(
+        ...removeRepositoryDatabaseDirectories({
           repository,
-          laneFiles,
-          mainFiles: readLaneEnvFiles(worktree.repositoryPath, repository.envFiles),
           slug,
           databasePrefix: resolved.databasePrefix,
-        })),
+          droppedDatabases: dropped,
+        }),
       )
     }
   }
@@ -391,7 +429,13 @@ async function teardownLane(
   }
 
   log(`teardown complete for ${lane}`)
-  return { lane, removedWorktrees, droppedDatabases, killedProcessIds }
+  return {
+    lane,
+    removedWorktrees,
+    droppedDatabases,
+    removedDirectories,
+    killedProcessIds,
+  }
 }
 
 export type { TeardownOptions, TeardownResult }
