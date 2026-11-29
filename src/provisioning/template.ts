@@ -60,6 +60,22 @@ function collectSources(worktreePath: string, relativePaths: string[]) {
 }
 
 /**
+ * What a seeded database's seed hash covers: the seed sources, plus the
+ * directories the database declares, since only a template built while they
+ * were declared holds the files its seed wrote there. The directories' entry
+ * starts with a NUL, which no source file's path can.
+ */
+function seedHashSources(
+  worktreePath: string,
+  repository: ResolvedRepository,
+  database: ResolvedDatabase,
+): [string, string][] {
+  const sources = collectSources(worktreePath, repository.seedSources)
+  if (database.directories.length === 0) return sources
+  return [...sources, ['\0directories', JSON.stringify(database.directories)]]
+}
+
+/**
  * The current fingerprint for one database resource: migrations always, seed
  * hash and date only for a seeded resource — the fingerprint of a
  * migrate-only template never goes stale on the calendar. Sources are read
@@ -77,7 +93,7 @@ function templateFingerprint(
   if (!database.seeded) return { migrationsHash }
   return {
     migrationsHash,
-    seedHash: fingerprintSources(collectSources(worktreePath, repository.seedSources)),
+    seedHash: fingerprintSources(seedHashSources(worktreePath, repository, database)),
     seedDate: todaysSeedDate(new Date(), resolved.seedDateTimezone),
   }
 }

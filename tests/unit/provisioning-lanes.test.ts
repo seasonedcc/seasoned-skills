@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import type pg from 'pg'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  fingerprintSources,
   type ResolvedRepository,
   resolveProvisioning,
 } from '../../src/provisioning/common.js'
@@ -26,6 +27,7 @@ import * as runtime from '../../src/provisioning/runtime.js'
 import { provisionLaneDatabases } from '../../src/provisioning/setup.js'
 import {
   readTemplateFingerprint,
+  templateFingerprint,
   writeTemplateFingerprint,
 } from '../../src/provisioning/template.js'
 import {
@@ -1066,6 +1068,24 @@ describe('directories that travel with their database', () => {
     expect(filesIn('project_wt_lane_two_development')).toEqual(['portrait.jpg'])
   })
 
+  it('rebuilds a template built before its database declared directories, so the next lane gets the seeded files', async () => {
+    const configWithoutDirectories = {
+      repositories: config.repositories.map(({ databases, ...repository }) => ({
+        ...repository,
+        databases: databases.map(
+          ({ directories: _directories, ...database }) => database,
+        ),
+      })),
+    }
+    await provisionLane(repo, configWithoutDirectories, 'lane-one')
+
+    await provisionLane(repo, config, 'lane-two')
+
+    expect(existsSync(uploads('project_wt_template_building__development'))).toBe(false)
+    expect(filesIn('project_wt_template__development')).toEqual(['photo.jpg'])
+    expect(filesIn('project_wt_lane_two_development')).toEqual(['photo.jpg'])
+  })
+
   it('gives a lane that cannot migrate its copy only what its own seed writes', async () => {
     await provisionLane(repo, config, 'lane-one')
     commitFile('migrations/002.sql', 'alter table photos add column caption text;')
@@ -1110,6 +1130,48 @@ describe('directories that travel with their database', () => {
 })
 
 describe('template fingerprints on the database comment', () => {
+  it("adds a seeded database's declared directories to its seed hash, and nothing when it declares none", () => {
+    const worktree = realpathSync(
+      mkdtempSync(join(tmpdir(), 'seasoned-skills-fingerprint-')),
+    )
+    mkdirSync(join(worktree, 'seed'))
+    writeFileSync(join(worktree, 'seed', 'photo.jpg'), 'a seeded photo')
+    const seedHashDeclaring = (directories: string[]) => {
+      const resolved = resolveProvisioning(
+        {
+          repositories: [
+            {
+              path: '.',
+              migrateCommand: 'true',
+              seedCommand: 'true',
+              databases: [{ name: 'development', seeded: true, directories }],
+              templateCaching: true,
+              migrationSources: ['migrations'],
+              seedSources: ['seed'],
+            },
+          ],
+        },
+        { databasePrefix: 'project_wt_' },
+      )
+      const repository = resolved.repositories[0] as ResolvedRepository
+      const [database] = repository.databases
+      if (!database) throw new Error('the development database did not resolve')
+      return templateFingerprint(worktree, resolved, repository, database).seedHash
+    }
+
+    try {
+      expect(seedHashDeclaring([])).toBe(
+        fingerprintSources([['seed/photo.jpg', 'a seeded photo']]),
+      )
+      expect(seedHashDeclaring(['~/uploads/{database}'])).not.toBe(seedHashDeclaring([]))
+      expect(seedHashDeclaring(['~/files/{database}'])).not.toBe(
+        seedHashDeclaring(['~/uploads/{database}']),
+      )
+    } finally {
+      rmSync(worktree, { recursive: true, force: true })
+    }
+  })
+
   it('round-trips through comment-on-database, escaping quotes', async () => {
     let comment: string | null = null
     const client = {

@@ -252,7 +252,8 @@ export interface DatabaseResource {
    * They travel with the database: a template build hands the seed's
    * directories to the template, a lane copied from the template gets a copy
    * of the template's, a rebuilt template replaces its own, and teardown
-   * removes the lane's along with those of its derived databases.
+   * removes the lane's along with those of its derived databases. On a
+   * seeded database, declaring or changing them rebuilds its template once.
    */
   directories?: string[]
 }
