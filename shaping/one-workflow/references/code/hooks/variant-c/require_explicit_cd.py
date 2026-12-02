@@ -12,6 +12,13 @@ loops. Making the corrected command the freshest string turns that reflex
 into compliance. The `cd` goes on its own first line — the one-liner
 `cd X && ...` form has been observed losing its prefix to exactly this loop.
 
+The own-line form has one failure the prefix form does not: a `cd` to a path
+that is not there fails, and the following lines still run, in the directory
+the session drifted from. When that directory is another repository, every
+`gh` and `git` call reads the wrong one and returns plausible data. So a
+first-line `cd` whose target is statically resolvable and is not an existing
+directory is refused before the command runs.
+
 Commands that clear that gate then get three ADVISORY warnings — a stale
 checkout, a pipe-masked exit code, and `gh` run from the workspace root. All
 are workspace rules that were violated after being codified in prose, and all
@@ -30,7 +37,8 @@ import sys
 import time
 
 ALLOWED_START = re.compile(r"^[\s(]*cd\s+[\"']?[/~$]")
-CD_TARGET = re.compile(r"""^[\s(]*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))""")
+CD_TARGET = re.compile(r"""^[\s(]*cd\s+(?:"([^"]+)"|'([^']+)'|((?:[^\s;&|\\]|\\.)+))""")
+UNSHELLED = re.compile(r"[$`*?\[\]{}]")
 PIPE_INTO_FILTER = re.compile(r"\|\s*(?:tail|head|grep|sed|awk)\b")
 EXIT_STATUS = re.compile(r"\$\?")
 GH_INVOCATION = re.compile(r"(?:^|[\s;&|(])gh\s")
@@ -45,13 +53,60 @@ def workspace_root() -> str:
 
 
 def target_directory(command: str) -> str | None:
+    """The first-line `cd` target, with the shell's quoting and escapes removed.
+
+    None when the command does not start with a `cd`, or when the target needs a
+    shell to resolve it (`$VAR`, a command substitution, a glob). This hook reads
+    command text; it cannot expand those, and must not guess at them.
+    """
     match = CD_TARGET.match(command)
     if not match:
         return None
-    path = next(group for group in match.groups() if group is not None)
-    if "$" in path:
-        return None
+    double_quoted, single_quoted, bare = match.groups()
+    if double_quoted is not None:
+        if re.search(r"[$`]", double_quoted):
+            return None
+        path = double_quoted
+    elif single_quoted is not None:
+        path = single_quoted
+    else:
+        path = re.sub(r"\\(.)", r"\1", bare)
+        if UNSHELLED.search(path):
+            return None
     return os.path.expanduser(path)
+
+
+def missing_target(command: str) -> tuple[str, str] | None:
+    """(path, what is wrong) when the first-line `cd` target is not a directory.
+
+    A `cd` to a path that is not there fails, and on its own first line that
+    failure does not stop the rest of the command: every later line runs in the
+    directory the session drifted from, where `gh` and `git` answer from another
+    repository with exit code 0 and believable data. The command cannot run where
+    it says it runs, so it is refused before it can run somewhere else.
+    """
+    directory = target_directory(command)
+    if directory is None or os.path.isdir(directory):
+        return None
+    problem = "is not a directory" if os.path.exists(directory) else "does not exist"
+    return directory, problem
+
+
+def refuse_missing_target(directory: str, problem: str) -> int:
+    sys.stderr.write(
+        f"Workspace rule (enforced): the first-line `cd` target {problem}:\n"
+        f"  {directory}\n\n"
+        "Nothing ran. In bash and zsh a failed `cd` on its own line does not stop the"
+        " lines after it, so the rest of this command would have run in the previous"
+        " directory — where `gh` and `git` read another repository, return exit code 0,"
+        " and answer with data that looks plausible. That is the failure this hook"
+        " exists to prevent, so the command is refused before it can run there.\n\n"
+        "Find the real checkout first (`ls <where it should be>`, `git -C <candidate>"
+        " rev-parse --show-toplevel`), then send the command again with that directory"
+        " on its first line. If this command creates the directory it runs in, create"
+        " the directory in its own command first.\n"
+    )
+    return 2
 
 
 def stale_checkout_warning(command: str) -> str | None:
@@ -123,6 +178,9 @@ def main() -> int:
         return 0
     command = (payload.get("tool_input") or {}).get("command", "")
     if ALLOWED_START.match(command):
+        missing = missing_target(command)
+        if missing:
+            return refuse_missing_target(*missing)
         warnings = [
             warning
             for warning in (
