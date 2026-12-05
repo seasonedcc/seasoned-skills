@@ -1,5 +1,11 @@
 # seasoned-skills
 
+## 0.0.11
+
+### Patch Changes
+
+- The status line's context bar now fills toward the compaction point, matching what Claude Code 2.1.336 and later report as `used_percentage`: green for the first three quarters of the way, yellow after that, red once the session gets there. Its label shows the token count alone, and past 330,000 tokens that count turns white on red between sirens, whatever color the bar shows. The orchestration doctrine now says compaction fires as the context nears its compaction point.
+
 ## 0.0.10
 
 ### Patch Changes
