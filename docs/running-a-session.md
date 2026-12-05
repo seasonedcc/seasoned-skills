@@ -76,9 +76,9 @@ while it sits.
 
 Past 330,000 tokens, the token count beside the bar turns white on red
 between 🚨 sirens, whatever color the bar shows. Automatic compaction
-should never let a session get that far, so either the window in force
-is not the one the package sets, or compaction is off or failed. Compact
-by hand then too.
+should never let a session get that far, so either Claude Code is
+compacting against a number larger than the package's 330,000, or
+compaction is off or failed. Compact by hand then too.
 
 ## Reading the ledger yourself
 
