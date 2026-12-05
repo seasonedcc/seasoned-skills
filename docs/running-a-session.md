@@ -70,10 +70,15 @@ fills toward the compaction point, the 330,000 tokens automatic
 compaction works against: green for the first three quarters of the way,
 yellow after that, red once the context gets there. Automatic compaction
 should fire before the bar fills, so a red bar means it did not: compact
-by hand with `/compact`. Past 330,000 tokens, the token count beside the
-bar turns red too, between sirens. Don't let it wait. A questionnaire
-sits patiently until you answer it, but a red context bar degrades the
-work while it sits.
+by hand with `/compact`. Don't let it wait. A questionnaire sits
+patiently until you answer it, but a red context bar degrades the work
+while it sits.
+
+Past 330,000 tokens, the token count beside the bar turns white on red
+between 🚨 sirens, whatever color the bar shows. Automatic compaction
+should never let a session get that far, so either the window in force
+is not the one the package sets, or compaction is off or failed. Compact
+by hand then too.
 
 ## Reading the ledger yourself
 
