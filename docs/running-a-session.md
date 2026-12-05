@@ -65,12 +65,15 @@ folder that never found its transcript stays until you delete it.
 Browser logins are the one thing left in Claude Code's directory,
 because their cookies must never land inside a checkout.
 
-The status line at the bottom of the session shows a context bar:
-green while the context is under a quarter full, yellow up to a third,
-red beyond. Automatic compaction should already have fired at around 30
-percent, so a red bar means it did not: compact by hand with `/compact`.
-Don't let it wait. A questionnaire sits patiently until you answer it,
-but a red context bar degrades the work while it sits.
+The status line at the bottom of the session shows a context bar that
+fills toward the compaction point, the 330,000 tokens automatic
+compaction works against: green for the first three quarters of the way,
+yellow after that, red once the context gets there. Automatic compaction
+should fire before the bar fills, so a red bar means it did not: compact
+by hand with `/compact`. Past 330,000 tokens, the token count beside the
+bar turns red too, between sirens. Don't let it wait. A questionnaire
+sits patiently until you answer it, but a red context bar degrades the
+work while it sits.
 
 ## Reading the ledger yourself
 

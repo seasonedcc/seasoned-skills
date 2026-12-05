@@ -21,7 +21,7 @@ including your own hook registrations and the rest of your permissions block.
 | `autoMemoryEnabled` | `false` | Everything the agents read is generated from your configuration and content, so nothing should accumulate outside them. |
 | `skillListingBudgetFraction` | `0.02` | Caps how much of the context window the list of available skills may take. |
 | `permissions.defaultMode` | `auto` | Agents work in long delegated stretches with nobody at the keyboard, and a prompt before every step would stall them. It is the one permissions key sync writes, and it replaces the mode you chose; the rest of the block stays yours. |
-| `statusLine` | A command running `.claude/statusline.sh` | The context bar shows how full the session is and turns red past a third of the window, where automatic compaction should already have fired, so the workflow ships the status line that draws it rather than assuming one. |
+| `statusLine` | A command running `.claude/statusline.sh` | The context bar fills toward the compaction point, the `autoCompactWindow` above: green for the first three quarters of the way, yellow after that, red once the session gets there, where automatic compaction should already have fired. Past 330,000 tokens, the token count beside the bar turns red too, between sirens. The workflow ships the status line that draws it rather than assuming one. |
 | `hooks` | Five registrations | The shipped guards, the session-end sweep, and the ledger's return after a compaction only run if something registers them. |
 
 `model`, `effortLevel`, `alwaysThinkingEnabled`, `autoCompactEnabled`,
