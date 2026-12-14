@@ -6,6 +6,7 @@ import {
   type FinishedCut,
   handOver,
   handOverPath,
+  projectRootFrom,
 } from '../../../runtime/demo-videos/rig/project.js'
 
 async function finishedCut(rendered: string): Promise<FinishedCut> {
@@ -21,6 +22,14 @@ async function finishedCut(rendered: string): Promise<FinishedCut> {
 async function beside(finished: FinishedCut) {
   return (await readdir(finished.source)).sort()
 }
+
+describe('projectRootFrom', () => {
+  it('is the checkout the generated rig sits inside', () => {
+    expect(projectRootFrom('/checkout/.claude/skills/demo-videos/scripts')).toBe(
+      '/checkout',
+    )
+  })
+})
 
 describe('handOverPath', () => {
   it('names the video by the day it was assembled and the whole project', () => {
