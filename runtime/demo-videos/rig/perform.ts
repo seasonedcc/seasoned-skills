@@ -1,9 +1,10 @@
-import { mkdir } from 'node:fs/promises'
+import { access, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import type { Browser, Locator, Page } from '@playwright/test'
 import { type ScheduledMove, scheduleMoves } from './cues.js'
 import { assertCursorDrawn, installCursor } from './cursor.js'
 import { travelPath, typingCadence } from './pacing.js'
+import { PROJECT_ROOT } from './project.js'
 import type { Move, Production, Scene, Screenplay, Target } from './screenplay.js'
 import { sessionCookie } from './session.js'
 
@@ -37,6 +38,36 @@ function locate(page: Page, target: Target): Locator {
     return page.locator(target.css)
   })()
   return found.nth(target.nth ?? 0)
+}
+
+type Drop = Extract<Move, { do: 'drop' }>
+
+/** The file a drop delivers, resolved against the project root like every
+ *  other path a screenplay names. A file that is not there fails the run
+ *  rather than being handed to the product as nothing. */
+export async function fileToDrop(file: string) {
+  const resolved = path.resolve(PROJECT_ROOT, file)
+  try {
+    await access(resolved)
+  } catch {
+    throw new Error(
+      `there is no file at ${resolved} to drop — a drop's file is a path relative to the project root`
+    )
+  }
+  return resolved
+}
+
+/** Where a drop puts the file. A dropzone keeps its file input inside itself,
+ *  so that is the default; `into` names the input when the product keeps it
+ *  somewhere else. */
+export function fileInput(page: Page, move: Drop) {
+  if (move.into) {
+    return { input: locate(page, move.into), where: describe(move.into) }
+  }
+  return {
+    input: locate(page, move.at).locator('input[type=file]').first(),
+    where: `a file input inside ${describe(move.at)}`,
+  }
 }
 
 export class ChoreographyError extends Error {
@@ -222,6 +253,25 @@ async function perform(
     await page.mouse.down()
     await wait(0.08)
     await page.mouse.up()
+    return wait(pacing.settleAfterClick)
+  }
+
+  if (move.do === 'drop') {
+    const file = await fileToDrop(move.file)
+    const { input, where } = fileInput(page, move)
+    await travel(
+      page,
+      cursor,
+      await centreOf(page, move.at, pacing),
+      production,
+      seed
+    )
+    await wait(pacing.settleBeforeClick)
+    await input.setInputFiles(file).catch((refusal) => {
+      throw new Error(
+        `${where} never took the file: ${refusal instanceof Error ? refusal.message : String(refusal)}`
+      )
+    })
     return wait(pacing.settleAfterClick)
   }
 

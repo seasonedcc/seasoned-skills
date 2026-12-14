@@ -23,6 +23,7 @@ export type Move = Sync &
     | { do: 'point'; at: Target; hold?: number }
     | { do: 'click'; at: Target }
     | { do: 'type'; into: Target; text: string }
+    | { do: 'drop'; at: Target; file: string; into?: Target }
     | { do: 'press'; key: string }
     | { do: 'scroll'; to: Target }
     | { do: 'hold'; seconds: number }

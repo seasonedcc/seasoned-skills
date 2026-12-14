@@ -159,10 +159,16 @@ would click.
 | `{ do: 'point', at, hold? }` | Travels the cursor to something and rests on it |
 | `{ do: 'click', at }` | Travels, waits a beat, clicks |
 | `{ do: 'type', into, text }` | Clicks into a field and types it one key at a time |
+| `{ do: 'drop', at, file, into? }` | Travels to a dropzone and delivers a file into it |
 | `{ do: 'press', key }` | A keystroke |
 | `{ do: 'scroll', to }` | Smooth-scrolls something into the middle of the screen |
 | `{ do: 'hold', seconds }` | Stays still |
 | `{ do: 'expect', until }` | Waits for something to appear; moves no cursor |
+
+`drop` delivers `file` — a path relative to the project root — through the
+file input inside `at`, or through `into` when the product keeps that input
+somewhere else. The cursor travels to `at` first, so the take shows the hand
+arriving at the dropzone before the file appears.
 
 Targets are `{ role, name }`, `{ text }`, `{ label }`, `{ placeholder }` or
 `{ css }`, plus `nth` when more than one thing matches. Prefer the first four:
@@ -234,6 +240,11 @@ fails rather than being guessed at.
   stray quote three levels down breaks the whole overlay and the take films with
   no pointer in it — which looks finished until someone watches it. Every scene
   checks the overlay is on the page before it rolls; keep that check.
+- **An upload proves itself by what the page then shows.** `drop` hands the
+  file to the product's own file input and returns; nothing about it knows
+  whether the product accepted the file. Follow it with `expect` on whatever
+  appears once the file has landed, or a take films a dropzone that quietly
+  took nothing.
 - **Serve the build over HTTP.** Many products redirect to HTTPS under their
   production configuration, and then the browser cannot connect; run the build
   in whatever mode keeps it on plain HTTP (`NODE_ENV=test`, typically).
