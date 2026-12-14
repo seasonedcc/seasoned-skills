@@ -256,6 +256,25 @@ async function perform(
     return wait(pacing.settleAfterClick)
   }
 
+  if (move.do === 'choose') {
+    await travel(
+      page,
+      cursor,
+      await centreOf(page, move.at, pacing),
+      production,
+      seed
+    )
+    await wait(pacing.settleBeforeClick)
+    await locate(page, move.at)
+      .selectOption({ label: move.option })
+      .catch((refusal) => {
+        throw new Error(
+          `${describe(move.at)} has no option called "${move.option}": ${refusal instanceof Error ? refusal.message : String(refusal)}`
+        )
+      })
+    return wait(pacing.settleAfterClick)
+  }
+
   if (move.do === 'drop') {
     const file = await fileToDrop(move.file)
     const { input, where } = fileInput(page, move)

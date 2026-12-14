@@ -160,6 +160,7 @@ would click.
 | `{ do: 'click', at }` | Travels, waits a beat, clicks |
 | `{ do: 'type', into, text }` | Clicks into a field and types it one key at a time |
 | `{ do: 'drop', at, file, into? }` | Travels to a dropzone and delivers a file into it |
+| `{ do: 'choose', at, option }` | Travels to a select and picks the option by its label |
 | `{ do: 'press', key }` | A keystroke |
 | `{ do: 'scroll', to }` | Smooth-scrolls something into the middle of the screen |
 | `{ do: 'hold', seconds }` | Stays still |
@@ -168,7 +169,17 @@ would click.
 `drop` delivers `file` — a path relative to the project root — through the
 file input inside `at`, or through `into` when the product keeps that input
 somewhere else. The cursor travels to `at` first, so the take shows the hand
-arriving at the dropzone before the file appears.
+arriving at the dropzone before the file appears. An upload widget can keep
+more than one file input — a second one carrying `webkitdirectory` for picking
+a whole folder — and the first match is then the wrong one, so name the input
+with `into: { css: 'input[type=file]:not([webkitdirectory])' }` where that is
+what the widget renders.
+
+`choose` picks an option on a native `<select>` by the label the viewer reads,
+without opening the dropdown: a native dropdown is drawn by the operating
+system and never appears in the footage, so a screenplay that clicked one would
+film a value changing for no visible reason and, worse, could not pick anything
+at all.
 
 Targets are `{ role, name }`, `{ text }`, `{ label }`, `{ placeholder }` or
 `{ css }`, plus `nth` when more than one thing matches. Prefer the first four:
