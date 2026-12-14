@@ -4,16 +4,18 @@ import { pathToFileURL } from 'node:url'
 import { RIG_ROOT } from './narration.js'
 import type { Production, Screenplay } from './screenplay.js'
 
-/** The rig is generated into `.claude/skills/demo-videos/scripts/`, so the
- *  consuming project's root is three directories up from the rig root, and the
- *  committed screenplays live under its `demo-videos/`. */
-export const PROJECTS_ROOT = path.resolve(
-  RIG_ROOT,
-  '..',
-  '..',
-  '..',
-  'demo-videos'
-)
+/** The consuming project's root, from the rig root the generated tree sits at:
+ *  `<project>/.claude/skills/demo-videos/scripts`. Every path a screenplay
+ *  names — its own module, the files it drops into the product — resolves
+ *  against it. */
+export function projectRootFrom(rigRoot: string) {
+  return path.resolve(rigRoot, '..', '..', '..', '..')
+}
+
+export const PROJECT_ROOT = projectRootFrom(RIG_ROOT)
+
+/** Where the committed screenplays live. */
+export const PROJECTS_ROOT = path.join(PROJECT_ROOT, 'demo-videos')
 
 async function importDefault<T>(file: string, what: string): Promise<T> {
   try {
