@@ -752,6 +752,192 @@ strong {
   display: none;
 }
 
+/* ---------- Table of contents ----------
+   Built by document.js from the parts and their headings. A menu in the bar on narrow
+   screens; a fixed column in the left margin once the viewport can hold it beside the
+   spread. */
+
+.part,
+.part > h3,
+.part > h4 {
+  scroll-margin-top: 4rem;
+}
+
+.contents-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 auto 0 0;
+  padding: 0.25rem 0.55rem 0.25rem 0.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.contents-toggle:hover,
+.contents-toggle[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.contents-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.contents-toggle-icon {
+  width: 0.875rem;
+  height: 0.625rem;
+  border-block: 1.5px solid currentColor;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat;
+}
+
+.contents-menu {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: max(var(--gutter), calc((100% - var(--spread)) / 2));
+  width: min(22rem, calc(100% - 2 * var(--gutter)));
+  max-height: min(32rem, calc(100dvh - 5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  background: var(--paper-raised);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.28);
+}
+
+.contents-menu[hidden],
+.contents-sidebar {
+  display: none;
+}
+
+.contents-title {
+  margin: 0 0 0.85rem;
+  padding-left: 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.contents ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents a {
+  display: block;
+  padding: 0.3rem 0.75rem;
+  border-left: 2px solid transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: none;
+  text-wrap: pretty;
+}
+
+.contents a:hover {
+  color: var(--ink);
+}
+
+.contents a[aria-current] {
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+
+.contents .contents-part > a {
+  margin-top: 0.9rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.contents .contents-part:first-child > a {
+  margin-top: 0;
+}
+
+.contents ol ol a {
+  padding-left: 1.4rem;
+}
+
+.contents ol ol ol a {
+  padding-left: 2.15rem;
+  font-size: 0.75rem;
+}
+
+.contents ol:empty {
+  display: none;
+}
+
+:root[data-technical="off"] .contents .technical-section {
+  display: none;
+}
+
+@media (min-width: 80rem) {
+  .contents-toggle,
+  .contents-menu,
+  .contents-menu[hidden] {
+    display: none;
+  }
+
+  :root {
+    --contents-width: 14rem;
+    --contents-room: calc(var(--contents-width) + 3 * var(--gutter));
+  }
+
+  .js .doc {
+    margin-left: max(var(--contents-room), calc((100vw - var(--spread)) / 2 - var(--gutter)));
+  }
+
+  .js .doc-bar-inner {
+    margin-left: max(
+      calc(var(--contents-room) - var(--gutter)),
+      calc((100% - var(--spread)) / 2 - var(--gutter))
+    );
+  }
+
+  .contents-sidebar {
+    position: fixed;
+    top: 4.5rem;
+    left: var(--gutter);
+    display: block;
+    width: var(--contents-width);
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .contents-sidebar .contents-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-bottom: 0.6rem;
+    padding-block: 0 0.25rem;
+    background: var(--paper);
+  }
+}
+
+@media (max-width: 30rem) {
+  .contents-menu {
+    max-height: calc(100dvh - 4rem);
+  }
+
+  .contents a {
+    padding-block: 0.45rem;
+    font-size: 0.875rem;
+  }
+}
+
 /* ---------- Narrow screens ---------- */
 
 @media (max-width: 30rem) {
@@ -820,6 +1006,7 @@ strong {
 
   .doc-bar,
   .js .doc-bar,
+  .contents,
   .goal-copy,
   .js .goal-copy,
   .technical-caret {

@@ -185,6 +185,8 @@ Standing rulings that bind every session run in a repo — a house doctrine the 
 
 The template carries the five parts a shaping document has — the title and the one-sentence essence, the built-or-not status, the framing, the shape, the goal — each with placeholder copy saying what belongs there. It also carries the markup for a technical note anchored beside the thing it defines, and the switch that hides every technical affordance, including the whole goal section, so one file reads both for the people who hold the business rules and for whoever builds it.
 
+The document script builds the table of contents from the headings: each part's `h2`, and every `h3` and `h4` placed directly in a part. Wide screens keep it in the left margin, and narrow ones open it from the bar. A heading inside a technical note or a drawing stays out of it, so give every stretch a reader may want to jump to a heading of its own, directly in its part.
+
 ### Publishing for review
 
 An artifact serves only its page and the files published with it, so a document's `../assets/` paths cannot resolve there. Publish a staged copy and never edit the committed file for it. From the worktree's root, this stages the document's folder without `references/`, which is for the build, and the assets a page loads beside it; rewrites the copy's asset paths; and drops the `<title>`'s "— shaping document" so the artifact is named for the project alone, as the `<h1>` names it:
